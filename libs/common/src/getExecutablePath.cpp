@@ -38,7 +38,7 @@ std::string getExecutablePath()
     return boost::nowide::narrow(&fullPath.front());
 }
 
-#elif(BOOST_OS_MACOS)
+#elif(BOOST_OS_MACOS || BOOST_OS_IOS)
 
 #    include <iostream>
 #    include <mach-o/dyld.h>

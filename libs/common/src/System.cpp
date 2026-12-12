@@ -6,6 +6,7 @@
 #include "getExecutablePath.h"
 #include <boost/filesystem/operations.hpp>
 #include <boost/nowide/cstdlib.hpp>
+#include <boost/predef/os.h>
 
 namespace bfs = boost::filesystem;
 namespace bnw = boost::nowide;
@@ -67,6 +68,12 @@ std::string System::getCompilerName()
 
 bool System::execute(const bfs::path& command, const std::string& arguments)
 {
+#if BOOST_OS_IOS
+    // iOS apps cannot spawn other processes
+    (void)command;
+    (void)arguments;
+    return false;
+#else
     // Early exit
     if(!bfs::exists(command))
         return false;
@@ -81,6 +88,7 @@ bool System::execute(const bfs::path& command, const std::string& arguments)
     ScopedCurrentPathChange tmp(folder);
     int result = bnw::system((executable + " " + arguments).c_str());
     return result == 0; // Assume 0 == OK
+#endif
 }
 
 System::ScopedCurrentPathChange::ScopedCurrentPathChange(const boost::filesystem::path& newCurrentPath)

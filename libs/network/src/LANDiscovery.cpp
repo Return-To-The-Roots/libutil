@@ -6,6 +6,13 @@
 #include "SocketSet.h"
 #include <algorithm>
 #include <stdexcept>
+#ifdef __APPLE__
+#    include <TargetConditionals.h>
+#endif
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+#    include <ifaddrs.h>
+#    include <net/if.h>
+#endif
 
 LANDiscoveryBase::Magic_t LANDiscoveryBase::Config::makeMagic(const std::string& str)
 {
@@ -48,5 +55,23 @@ bool LANDiscoveryBase::isDataAvailable()
 void LANDiscoveryBase::broadcast(const void* const buffer, const int len)
 {
     PeerAddr addr(!isServer ? config.portQuery : config.portResponse);
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+    // iOS refuses to send to 255.255.255.255 (EHOSTUNREACH), but allows the broadcast address of a network
+    ifaddrs* interfaces = nullptr;
+    if(getifaddrs(&interfaces) != 0)
+        return;
+    for(const ifaddrs* cur = interfaces; cur; cur = cur->ifa_next)
+    {
+        if(cur->ifa_addr && cur->ifa_addr->sa_family == AF_INET && cur->ifa_dstaddr && (cur->ifa_flags & IFF_UP)
+           && (cur->ifa_flags & IFF_BROADCAST))
+        {
+            reinterpret_cast<sockaddr_in*>(addr.getAddr())->sin_addr =
+              reinterpret_cast<const sockaddr_in*>(cur->ifa_dstaddr)->sin_addr;
+            socket.send(buffer, len, addr);
+        }
+    }
+    freeifaddrs(interfaces);
+#else
     socket.send(buffer, len, addr);
+#endif
 }
