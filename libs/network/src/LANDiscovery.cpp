@@ -11,6 +11,7 @@
 #endif
 #if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
 #    include <ifaddrs.h>
+#    include <memory>
 #    include <net/if.h>
 #endif
 
@@ -57,10 +58,15 @@ void LANDiscoveryBase::broadcast(const void* const buffer, const int len)
     PeerAddr addr(!isServer ? config.portQuery : config.portResponse);
 #if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
     // iOS refuses to send to 255.255.255.255 (EHOSTUNREACH), but allows the broadcast address of a network
-    ifaddrs* interfaces = nullptr;
-    if(getifaddrs(&interfaces) != 0)
+    ifaddrs* rawInterfaces = nullptr;
+    if(getifaddrs(&rawInterfaces) != 0)
         return;
-    for(const ifaddrs* cur = interfaces; cur; cur = cur->ifa_next)
+    struct FreeIfAddrs
+    {
+        void operator()(ifaddrs* p) const noexcept { freeifaddrs(p); }
+    };
+    const std::unique_ptr<ifaddrs, FreeIfAddrs> interfaces(rawInterfaces);
+    for(const ifaddrs* cur = interfaces.get(); cur; cur = cur->ifa_next)
     {
         if(cur->ifa_addr && cur->ifa_addr->sa_family == AF_INET && cur->ifa_dstaddr && (cur->ifa_flags & IFF_UP)
            && (cur->ifa_flags & IFF_BROADCAST))
@@ -70,7 +76,6 @@ void LANDiscoveryBase::broadcast(const void* const buffer, const int len)
             socket.send(buffer, len, addr);
         }
     }
-    freeifaddrs(interfaces);
 #else
     socket.send(buffer, len, addr);
 #endif
