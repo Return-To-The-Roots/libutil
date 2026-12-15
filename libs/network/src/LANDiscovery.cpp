@@ -6,6 +6,12 @@
 #include "SocketSet.h"
 #include <algorithm>
 #include <stdexcept>
+#ifndef _WIN32
+#    include <cerrno>
+#    include <ifaddrs.h>
+#    include <memory>
+#    include <net/if.h>
+#endif
 
 LANDiscoveryBase::Magic_t LANDiscoveryBase::Config::makeMagic(const std::string& str)
 {
@@ -48,5 +54,25 @@ bool LANDiscoveryBase::isDataAvailable()
 void LANDiscoveryBase::broadcast(const void* const buffer, const int len)
 {
     PeerAddr addr(!isServer ? config.portQuery : config.portResponse);
-    socket.send(buffer, len, addr);
+    if(socket.send(buffer, len, addr) >= 0)
+        return;
+#ifndef _WIN32
+    // Some platforms (e.g. iOS) refuse 255.255.255.255 with EHOSTUNREACH; fall back to interface broadcast addresses
+    if(errno != EHOSTUNREACH)
+        return;
+    ifaddrs* rawInterfaces = nullptr;
+    if(getifaddrs(&rawInterfaces) != 0)
+        return;
+    const std::unique_ptr<ifaddrs, decltype(&freeifaddrs)> interfaces(rawInterfaces, freeifaddrs);
+    for(const ifaddrs* cur = interfaces.get(); cur; cur = cur->ifa_next)
+    {
+        if(cur->ifa_addr && cur->ifa_addr->sa_family == AF_INET && cur->ifa_dstaddr && (cur->ifa_flags & IFF_UP)
+           && (cur->ifa_flags & IFF_BROADCAST))
+        {
+            reinterpret_cast<sockaddr_in*>(addr.getAddr())->sin_addr =
+              reinterpret_cast<const sockaddr_in*>(cur->ifa_dstaddr)->sin_addr;
+            socket.send(buffer, len, addr);
+        }
+    }
+#endif
 }
